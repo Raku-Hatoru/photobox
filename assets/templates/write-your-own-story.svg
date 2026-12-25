@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="3240" viewBox="0 0 1080 3240">
+  <!-- Transparent ink layer composited over PhotoCraft newsprint paper texture -->
+
+  <!-- Top rules -->
+  <rect x="56" y="54" width="968" height="5" fill="#1e1e1d"/>
+  <rect x="56" y="65" width="968" height="2" fill="#1e1e1d"/>
+
+  <!-- Left vintage stamp box -->
+  <rect x="56" y="82" width="194" height="84" fill="#1e1e1d"/>
+  <rect x="63" y="89" width="180" height="70" fill="none" stroke="#f4f3ee" stroke-width="2.2"/>
+  <text x="153" y="120" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="22" letter-spacing="1.8" fill="#f4f3ee">VOL. 01 · NO. 02</text>
+  <text x="153" y="145" text-anchor="middle" font-family="Barlow Condensed" font-weight="600" font-size="18" letter-spacing="2" fill="#f4f3ee">PHOTO EDITION</text>
+
+  <!-- Right vintage stamp box -->
+  <rect x="830" y="82" width="194" height="84" fill="#1e1e1d"/>
+  <rect x="837" y="89" width="180" height="70" fill="none" stroke="#f4f3ee" stroke-width="2.2"/>
+  <text x="927" y="120" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="22" letter-spacing="1.5" fill="#f4f3ee">SPECIAL ISSUE</text>
+  <text x="927" y="145" text-anchor="middle" font-family="Barlow Condensed" font-weight="600" font-size="18" letter-spacing="2" fill="#f4f3ee">EST. 2026</text>
+
+  <!-- Center blackletter masthead -->
+  <rect x="278" y="116" width="15" height="15" fill="#1e1e1d"/>
+  <text x="540" y="147" text-anchor="middle" font-family="UnifrakturMaguntia" font-size="68" fill="#1e1e1d">Momenku Group</text>
+  <rect x="787" y="116" width="15" height="15" fill="#1e1e1d"/>
+
+  <!-- Dark metadata bar -->
+  <rect x="56" y="184" width="968" height="36" fill="#1e1e1d"/>
+  <text x="76" y="209" text-anchor="start" font-family="Barlow Condensed" font-weight="700" font-size="21" letter-spacing="1.8" fill="#f4f3ee">VOL. 01, NO. 2</text>
+  <text x="540" y="209" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="21" letter-spacing="2.4" fill="#f4f3ee">SPECIAL EDITION</text>
+  <text x="1004" y="209" text-anchor="end" font-family="Barlow Condensed" font-weight="700" font-size="21" letter-spacing="1.8" fill="#f4f3ee">2026</text>
+
+  <!-- Headline -->
+  <text x="540" y="286" text-anchor="middle" font-family="Cormorant Garamond" font-weight="700" font-style="italic" font-size="76" fill="#1e1e1d">Capture your</text>
+  <text x="540" y="392" text-anchor="middle" font-family="Playfair Display" font-weight="900" font-size="112" letter-spacing="2" fill="#1e1e1d" transform="translate(540,0) scale(0.95,1) translate(-540,0)">STORY TODAY</text>
+
+  <!-- Double rule below headline -->
+  <rect x="56" y="418" width="968" height="4.5" fill="#1e1e1d"/>
+  <rect x="56" y="428" width="968" height="2" fill="#1e1e1d"/>
+
+  <!-- Slot 1: x=56, y=452, w=968, h=642 -->
+
+  <!-- Split editorial feature block between Slot 1 & Slot 2 -->
+  <rect x="56" y="1116" width="322" height="146" fill="#1e1e1d"/>
+  <text x="217" y="1181" text-anchor="middle" font-family="Anton" font-size="52" letter-spacing="2" fill="#f4f3ee">WRITE YOUR</text>
+  <text x="217" y="1238" text-anchor="middle" font-family="Anton" font-size="52" letter-spacing="2" fill="#f4f3ee">OWN STORY</text>
+
+  <text x="404" y="1147" text-anchor="start" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34.5" fill="#1e1e1d">Even the little moments that will seem bigger,</text>
+  <text x="404" y="1185" text-anchor="start" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34.5" fill="#1e1e1d">the ones once upon a time. When you capture</text>
+  <text x="404" y="1223" text-anchor="start" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34.5" fill="#1e1e1d">a photo, you&#39;re not just taking a picture —</text>
+  <text x="404" y="1260" text-anchor="start" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34.5" fill="#1e1e1d">you&#39;re writing a genuine piece of your story.</text>
+
+  <!-- Slot 2: x=56, y=1284, w=968, h=642 -->
+  <!-- Slot 3: x=56, y=1954, w=968, h=642 -->
+
+  <!-- Editorial serif paragraph -->
+  <rect x="56" y="2622" width="968" height="2" fill="#1e1e1d"/>
+  <text x="540" y="2676" text-anchor="middle" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34" fill="#1e1e1d">Time moves quickly. What feels ordinary today can become</text>
+  <text x="540" y="2721" text-anchor="middle" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34" fill="#1e1e1d">something deeply meaningful tomorrow. A photo has the power</text>
+  <text x="540" y="2766" text-anchor="middle" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34" fill="#1e1e1d">to pause time, to hold emotion, and to remind us of who we</text>
+  <text x="540" y="2811" text-anchor="middle" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34" fill="#1e1e1d">were, where we were, and who we shared those moments with.</text>
+  <text x="540" y="2856" text-anchor="middle" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34" fill="#1e1e1d">When you look back at a picture years later, it can bring back</text>
+  <text x="540" y="2901" text-anchor="middle" font-family="Cormorant Garamond" font-weight="600" font-style="italic" font-size="34" fill="#1e1e1d">the same feelings, the same laughter, and the same warmth.</text>
+
+  <!-- Bottom black banner strip -->
+  <rect x="56" y="2970" width="968" height="58" fill="#1e1e1d"/>
+  <text x="540" y="3009" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="27" letter-spacing="4.2" fill="#f4f3ee">PHOTOBOOTH   ■   MOMENKU STUDIO   ■   NEWSPAPER</text>
+
+  <!-- Bottom double rule -->
+  <rect x="56" y="3044" width="968" height="4" fill="#1e1e1d"/>
+  <rect x="56" y="3054" width="968" height="2" fill="#1e1e1d"/>
+</svg>

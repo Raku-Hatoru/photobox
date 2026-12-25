@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="3260" viewBox="0 0 1080 3260">
+  <defs>
+    <!-- Authentic 8-spoke starburst asterisk used in sub-bar -->
+    <g id="asterisk-star">
+      <line x1="-12" y1="0" x2="12" y2="0" stroke="#2b2a29" stroke-width="4" stroke-linecap="butt"/>
+      <line x1="0" y1="-12" x2="0" y2="12" stroke="#2b2a29" stroke-width="4" stroke-linecap="butt"/>
+      <line x1="-8.5" y1="-8.5" x2="8.5" y2="8.5" stroke="#2b2a29" stroke-width="3.6" stroke-linecap="butt"/>
+      <line x1="8.5" y1="-8.5" x2="-8.5" y2="8.5" stroke="#2b2a29" stroke-width="3.6" stroke-linecap="butt"/>
+    </g>
+
+    <!-- Vintage round stamp wheel icon flanking footer text -->
+    <g id="footer-emblem">
+      <circle cx="0" cy="0" r="24" fill="#2b2a29"/>
+      <line x1="-14" y1="0" x2="14" y2="0" stroke="#e9e6e0" stroke-width="3.2"/>
+      <line x1="0" y1="-14" x2="0" y2="14" stroke="#e9e6e0" stroke-width="3.2"/>
+      <line x1="-10" y1="-10" x2="10" y2="10" stroke="#e9e6e0" stroke-width="3"/>
+      <line x1="10" y1="-10" x2="-10" y2="10" stroke="#e9e6e0" stroke-width="3"/>
+      <circle cx="0" cy="0" r="5" fill="#2b2a29"/>
+    </g>
+  </defs>
+
+  <!-- Transparent background so PhotoCraft newsprint paper texture bleeds through -->
+
+  <!-- Top double rule -->
+  <rect x="64" y="88" width="952" height="6" fill="#2b2a29"/>
+  <rect x="64" y="100" width="952" height="2.5" fill="#2b2a29"/>
+
+  <!-- BREAKING NEWS serif headline -->
+  <text
+    x="540"
+    y="214"
+    text-anchor="middle"
+    font-family="Playfair Display"
+    font-weight="800"
+    font-size="112"
+    letter-spacing="4"
+    fill="#2b2a29"
+    transform="translate(540,0) scale(0.95,1) translate(-540,0)"
+  >BREAKING NEWS</text>
+
+  <!-- Sub-bar top rule -->
+  <rect x="64" y="242" width="952" height="3.5" fill="#2b2a29"/>
+
+  <!-- Metadata sub-bar -->
+  <text
+    x="70"
+    y="286"
+    text-anchor="start"
+    font-family="Barlow Condensed"
+    font-weight="700"
+    font-size="27"
+    letter-spacing="1.4"
+    fill="#2b2a29"
+  >VOL. 11, NO.5</text>
+
+  <use href="#asterisk-star" x="292" y="277"/>
+
+  <text
+    x="534"
+    y="286"
+    text-anchor="middle"
+    font-family="Barlow Condensed"
+    font-weight="700"
+    font-size="27"
+    letter-spacing="1.6"
+    fill="#2b2a29"
+  >REALLYGREATSITE.COM</text>
+
+  <use href="#asterisk-star" x="770" y="277"/>
+
+  <text
+    x="1010"
+    y="286"
+    text-anchor="end"
+    font-family="Barlow Condensed"
+    font-weight="700"
+    font-size="27"
+    letter-spacing="1.4"
+    fill="#2b2a29"
+  >10 APRIL 2026</text>
+
+  <!-- Sub-bar bottom rule -->
+  <rect x="64" y="308" width="952" height="3.5" fill="#2b2a29"/>
+
+  <!-- Giant condensed headline: PHOTOBOX (distressed in PhotoCraft) -->
+  <text
+    x="540"
+    y="568"
+    text-anchor="middle"
+    font-family="Anton"
+    font-weight="400"
+    font-size="242"
+    letter-spacing="5"
+    fill="#2e2d2b"
+    transform="translate(540,568) scale(0.94,1.06) translate(-540,-568)"
+  >PHOTOBOX</text>
+
+  <!-- Subtitle: BY KAMERASPACE (right-shifted like reference, distressed in PhotoCraft) -->
+  <text
+    x="622"
+    y="698"
+    text-anchor="middle"
+    font-family="Anton"
+    font-weight="400"
+    font-size="104"
+    letter-spacing="2"
+    fill="#2e2d2b"
+    transform="translate(622,698) scale(0.93,1.02) translate(-622,-698)"
+  >BY KAMERASPACE</text>
+
+  <!-- Header bottom double rule -->
+  <rect x="64" y="742" width="952" height="6" fill="#2b2a29"/>
+  <rect x="64" y="754" width="952" height="2.5" fill="#2b2a29"/>
+
+  <!-- 3 photo slots left open cleanly:
+       Slot 1: x=46, y=872, w=988, h=658
+       Slot 2: x=46, y=1602, w=988, h=658
+       Slot 3: x=46, y=2332, w=988, h=658 -->
+
+  <!-- Footer top single rule -->
+  <rect x="96" y="3052" width="888" height="4" fill="#2b2a29"/>
+
+  <!-- Footer badge row -->
+  <use href="#footer-emblem" x="128" y="3102"/>
+  <text
+    x="540"
+    y="3120"
+    text-anchor="middle"
+    font-family="Barlow Condensed"
+    font-weight="800"
+    font-size="56"
+    letter-spacing="6.5"
+    fill="#2b2a29"
+  >NITTIE COFFEE &amp; EATERY</text>
+  <use href="#footer-emblem" x="952" y="3102"/>
+
+  <!-- Bottom full-bleed bold + thin double rule -->
+  <rect x="0" y="3154" width="1080" height="14" fill="#2b2a29"/>
+  <rect x="0" y="3180" width="1080" height="4" fill="#2b2a29"/>
+</svg>
