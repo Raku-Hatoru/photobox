@@ -10,10 +10,26 @@ const PORT = 3099;
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_SLUG = 'ruang-gelap-7f';
 const ADMIN_PASSWORD = 'test-password-123';
+const DB_CLIENT = (process.env.TEST_DB_CLIENT || 'sqlite').toLowerCase();
+const MYSQL_URL = process.env.TEST_MYSQL_URL || '';
 const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobox-verify-'));
 
 let serverProc = null;
 let cookieHeader = '';
+
+async function backdateSessionExpiry(code, pastIso) {
+  if (DB_CLIENT === 'mysql') {
+    const mysql = await import('mysql2/promise');
+    const conn = await mysql.createConnection(MYSQL_URL);
+    await conn.execute('UPDATE photo_sessions SET expires_at = ? WHERE code = ?', [pastIso, code]);
+    await conn.end();
+    return;
+  }
+  const dbPath = path.join(tempDataDir, 'photobox.sqlite');
+  const testDb = new DatabaseSync(dbPath);
+  testDb.prepare('UPDATE photo_sessions SET expires_at = ? WHERE code = ?').run(pastIso, code);
+  testDb.close();
+}
 
 async function waitForServer(timeoutMs = 15000) {
   const start = Date.now();
@@ -41,17 +57,20 @@ async function req(urlPath, options = {}) {
 }
 
 async function run() {
-  console.log('Memulai server pengujian di port', PORT, 'dengan data dir:', tempDataDir);
+  console.log(`Memulai server pengujian (${DB_CLIENT}) di port ${PORT} dengan data dir: ${tempDataDir}`);
+  const serverEnv = {
+    ...process.env,
+    PORT: String(PORT),
+    DATA_DIR: tempDataDir,
+    DB_CLIENT,
+    ...(DB_CLIENT === 'mysql' ? { MYSQL_URL } : {}),
+    ADMIN_LOGIN_PATH: `/${ADMIN_SLUG}`,
+    ADMIN_PASSWORD,
+    COOKIE_SECURE: 'false',
+    NODE_ENV: 'test',
+  };
   serverProc = spawn(process.execPath, ['server/index.js'], {
-    env: {
-      ...process.env,
-      PORT: String(PORT),
-      DATA_DIR: tempDataDir,
-      ADMIN_LOGIN_PATH: `/${ADMIN_SLUG}`,
-      ADMIN_PASSWORD,
-      COOKIE_SECURE: 'false',
-      NODE_ENV: 'test',
-    },
+    env: serverEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -61,7 +80,9 @@ async function run() {
   });
 
   await waitForServer();
-  console.log('✔ Server aktif dan merespons /api/health');
+  const health = await (await req('/api/health')).json();
+  assert.equal(health.dbClient, DB_CLIENT);
+  console.log(`✔ Server aktif dan merespons /api/health (dbClient=${health.dbClient})`);
 
   // 1. Seeded tags & active templates only
   const tagsRes = await req('/api/tags');
@@ -255,12 +276,9 @@ async function run() {
   assert.equal((await req('/api/sessions/20261225-000000')).status, 404);
   console.log('✔ Proteksi path traversal aktif');
 
-  // 14. Expiry enforcement: backdate expires_at in SQLite
-  const dbPath = path.join(tempDataDir, 'photobox.sqlite');
-  const testDb = new DatabaseSync(dbPath);
+  // 14. Expiry enforcement: backdate expires_at directly in active DB (SQLite or MySQL)
   const pastIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  testDb.prepare('UPDATE photo_sessions SET expires_at = ? WHERE code = ?').run(pastIso, session.code);
-  testDb.close();
+  await backdateSessionExpiry(session.code, pastIso);
 
   const expiredRes = await req(`/api/sessions/${session.code}`);
   assert.equal(expiredRes.status, 410);

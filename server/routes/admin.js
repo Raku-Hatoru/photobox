@@ -6,9 +6,9 @@ import multer from 'multer';
 import { SESSIONS_DIR, TEMPLATES_DIR, config, ensureDataDirs } from '../config.js';
 import {
   backupTemplatesToDisk,
-  db,
   getAdminPasswordHash,
   getAllTags,
+  getDb,
   getTemplateById,
   getTemplates,
 } from '../db.js';
@@ -24,6 +24,9 @@ import {
 } from '../utils/format.js';
 
 const router = express.Router();
+
+const asyncHandler = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch(next);
 
 const uploadBg = multer({
   storage: multer.memoryStorage(),
@@ -79,12 +82,13 @@ function serializeAdminSessionRow(row) {
   };
 }
 
-function deleteBackgroundIfUnused(filename) {
+async function deleteBackgroundIfUnused(filename) {
   const safe = sanitizeFilename(filename);
   if (!safe) return;
-  const used = db
-    .prepare('SELECT COUNT(*) AS cnt FROM templates WHERE background_filename = ?')
-    .get(safe);
+  const used = await getDb().get(
+    'SELECT COUNT(*) AS cnt FROM templates WHERE background_filename = ?',
+    [safe],
+  );
   if (Number(used?.cnt || 0) === 0) {
     try {
       const fullPath = safeJoin(TEMPLATES_DIR, safe);
@@ -115,14 +119,15 @@ router.get('/me', (req, res) => {
   });
 });
 
-router.post('/login', async (req, res) => {
-  const password = String(req.body?.password || '');
-  if (!password) {
-    return res.status(400).json({ message: 'Kata sandi wajib diisi.' });
-  }
+router.post(
+  '/login',
+  asyncHandler(async (req, res) => {
+    const password = String(req.body?.password || '');
+    if (!password) {
+      return res.status(400).json({ message: 'Kata sandi wajib diisi.' });
+    }
 
-  try {
-    const hash = getAdminPasswordHash();
+    const hash = await getAdminPasswordHash();
     const ok = await bcrypt.compare(password, hash);
     if (!ok) {
       return res.status(401).json({ message: 'Kata sandi salah. Silakan coba lagi.' });
@@ -141,11 +146,8 @@ router.post('/login', async (req, res) => {
         return res.json({ ok: true, authenticated: true });
       });
     });
-  } catch (err) {
-    console.error('[Admin Auth] Login error:', err);
-    return res.status(500).json({ message: 'Terjadi kesalahan saat memverifikasi kata sandi.' });
-  }
-});
+  }),
+);
 
 router.post('/logout', (req, res) => {
   if (!req.session) {
@@ -165,181 +167,203 @@ router.use(requireAdmin);
 
 // ---- Sessions management ----
 
-router.get('/sessions', (req, res) => {
-  const from = typeof req.query.from === 'string' ? req.query.from.trim() : '';
-  const to = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+router.get(
+  '/sessions',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const to = typeof req.query.to === 'string' ? req.query.to.trim() : '';
 
-  const rows = db
-    .prepare('SELECT * FROM photo_sessions ORDER BY created_at DESC')
-    .all();
+    const rows = await getDb().all('SELECT * FROM photo_sessions ORDER BY created_at DESC');
+    let sessions = rows.map(serializeAdminSessionRow);
 
-  let sessions = rows.map(serializeAdminSessionRow);
-
-  // Filter using server-local calendar date to match Indonesian user input (YYYY-MM-DD)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(from)) {
-    const [fy, fm, fd] = from.split('-').map(Number);
-    const fromMs = new Date(fy, fm - 1, fd, 0, 0, 0, 0).getTime();
-    sessions = sessions.filter((s) => Date.parse(s.createdAt) >= fromMs);
-  }
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-    const [ty, tm, td] = to.split('-').map(Number);
-    const toMs = new Date(ty, tm - 1, td, 23, 59, 59, 999).getTime();
-    sessions = sessions.filter((s) => Date.parse(s.createdAt) <= toMs);
-  }
-
-  return res.json({ sessions });
-});
-
-router.get('/sessions/:code', (req, res) => {
-  const { code } = req.params;
-  if (!isValidSessionCode(code)) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  const row = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
-  if (!row) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  return res.json({ session: serializeAdminSessionRow(row) });
-});
-
-router.get('/sessions/:code/composite', (req, res) => {
-  const { code } = req.params;
-  if (!isValidSessionCode(code)) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  const row = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
-  if (!row) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  try {
-    const filePath = safeJoin(
-      SESSIONS_DIR,
-      sanitizeFilename(row.folder_name),
-      sanitizeFilename(row.composite_filename),
-    );
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ message: 'File foto gabungan tidak ditemukan.' });
+    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      const [fy, fm, fd] = from.split('-').map(Number);
+      const fromMs = new Date(fy, fm - 1, fd, 0, 0, 0, 0).getTime();
+      sessions = sessions.filter((s) => Date.parse(s.createdAt) >= fromMs);
     }
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Content-Type', 'image/png');
-    if (req.query.download === '1') {
-      res.setHeader('Content-Disposition', `attachment; filename="photobox-${row.code}.png"`);
-    }
-    return res.sendFile(filePath);
-  } catch {
-    return res.status(400).json({ message: 'Permintaan file tidak valid.' });
-  }
-});
 
-router.get('/sessions/:code/photos/:index', (req, res) => {
-  const { code } = req.params;
-  const targetIndex = Number.parseInt(req.params.index, 10);
-  if (!isValidSessionCode(code) || !Number.isInteger(targetIndex) || targetIndex <= 0) {
-    return res.status(404).json({ message: 'Foto tidak ditemukan.' });
-  }
-  const row = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
-  if (!row) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  let photos = [];
-  try {
-    const parsed = JSON.parse(String(row.photos_json));
-    if (Array.isArray(parsed)) photos = parsed;
-  } catch {
-    photos = [];
-  }
-  const target = photos.find((p) => Number(p.index) === targetIndex);
-  if (!target) {
-    return res.status(404).json({ message: 'Foto satuan tidak ditemukan.' });
-  }
-  try {
-    const filePath = safeJoin(
-      SESSIONS_DIR,
-      sanitizeFilename(row.folder_name),
-      sanitizeFilename(target.filename),
-    );
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ message: 'File foto satuan tidak ditemukan.' });
+    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      const [ty, tm, td] = to.split('-').map(Number);
+      const toMs = new Date(ty, tm - 1, td, 23, 59, 59, 999).getTime();
+      sessions = sessions.filter((s) => Date.parse(s.createdAt) <= toMs);
     }
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Content-Type', 'image/png');
-    if (req.query.download === '1') {
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="photobox-${row.code}-foto-${targetIndex}.png"`,
+
+    return res.json({ sessions });
+  }),
+);
+
+router.get(
+  '/sessions/:code',
+  asyncHandler(async (req, res) => {
+    const { code } = req.params;
+    if (!isValidSessionCode(code)) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    const row = await getDb().get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
+    if (!row) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    return res.json({ session: serializeAdminSessionRow(row) });
+  }),
+);
+
+router.get(
+  '/sessions/:code/composite',
+  asyncHandler(async (req, res) => {
+    const { code } = req.params;
+    if (!isValidSessionCode(code)) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    const row = await getDb().get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
+    if (!row) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    try {
+      const filePath = safeJoin(
+        SESSIONS_DIR,
+        sanitizeFilename(row.folder_name),
+        sanitizeFilename(row.composite_filename),
       );
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ message: 'File foto gabungan tidak ditemukan.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', 'image/png');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Disposition', `attachment; filename="photobox-${row.code}.png"`);
+      }
+      return res.sendFile(filePath);
+    } catch {
+      return res.status(400).json({ message: 'Permintaan file tidak valid.' });
     }
-    return res.sendFile(filePath);
-  } catch {
-    return res.status(400).json({ message: 'Permintaan file tidak valid.' });
-  }
-});
+  }),
+);
 
-router.post('/sessions/:code/extend', (req, res) => {
-  const { code } = req.params;
-  if (!isValidSessionCode(code)) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  const row = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
-  if (!row) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-
-  const rawDays = Number.parseInt(String(req.body?.days || config.linkTtlDays), 10);
-  const days = Math.max(1, Math.min(365, Number.isNaN(rawDays) ? config.linkTtlDays : rawDays));
-  const nowMs = Date.now();
-  const currentExpiryMs = Date.parse(String(row.expires_at));
-  const baseMs =
-    Number(row.is_active) === 1 && !Number.isNaN(currentExpiryMs) && currentExpiryMs > nowMs
-      ? currentExpiryMs
-      : nowMs;
-
-  const newExpiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare('UPDATE photo_sessions SET is_active = 1, expires_at = ? WHERE code = ?').run(
-    newExpiresAt,
-    code,
-  );
-
-  const updated = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
-  return res.json({ session: serializeAdminSessionRow(updated), extendedDays: days });
-});
-
-router.delete('/sessions/:code', (req, res) => {
-  const { code } = req.params;
-  if (!isValidSessionCode(code)) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-  const row = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
-  if (!row) {
-    return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
-  }
-
-  db.prepare('DELETE FROM photo_sessions WHERE code = ?').run(code);
-  try {
-    const dir = safeJoin(SESSIONS_DIR, sanitizeFilename(row.folder_name));
-    if (fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
+router.get(
+  '/sessions/:code/photos/:index',
+  asyncHandler(async (req, res) => {
+    const { code } = req.params;
+    const targetIndex = Number.parseInt(req.params.index, 10);
+    if (!isValidSessionCode(code) || !Number.isInteger(targetIndex) || targetIndex <= 0) {
+      return res.status(404).json({ message: 'Foto tidak ditemukan.' });
     }
-  } catch (err) {
-    console.error('[Admin API] Gagal menghapus folder sesi:', err);
-  }
-  return res.json({ ok: true, deletedCode: code });
-});
+    const row = await getDb().get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
+    if (!row) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    let photos = [];
+    try {
+      const parsed = JSON.parse(String(row.photos_json));
+      if (Array.isArray(parsed)) photos = parsed;
+    } catch {
+      photos = [];
+    }
+    const target = photos.find((p) => Number(p.index) === targetIndex);
+    if (!target) {
+      return res.status(404).json({ message: 'Foto satuan tidak ditemukan.' });
+    }
+    try {
+      const filePath = safeJoin(
+        SESSIONS_DIR,
+        sanitizeFilename(row.folder_name),
+        sanitizeFilename(target.filename),
+      );
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ message: 'File foto satuan tidak ditemukan.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', 'image/png');
+      if (req.query.download === '1') {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="photobox-${row.code}-foto-${targetIndex}.png"`,
+        );
+      }
+      return res.sendFile(filePath);
+    } catch {
+      return res.status(400).json({ message: 'Permintaan file tidak valid.' });
+    }
+  }),
+);
+
+router.post(
+  '/sessions/:code/extend',
+  asyncHandler(async (req, res) => {
+    const { code } = req.params;
+    if (!isValidSessionCode(code)) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    const db = getDb();
+    const row = await db.get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
+    if (!row) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+
+    const rawDays = Number.parseInt(String(req.body?.days || config.linkTtlDays), 10);
+    const days = Math.max(1, Math.min(365, Number.isNaN(rawDays) ? config.linkTtlDays : rawDays));
+    const nowMs = Date.now();
+    const currentExpiryMs = Date.parse(String(row.expires_at));
+    const baseMs =
+      Number(row.is_active) === 1 && !Number.isNaN(currentExpiryMs) && currentExpiryMs > nowMs
+        ? currentExpiryMs
+        : nowMs;
+
+    const newExpiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+    await db.run('UPDATE photo_sessions SET is_active = 1, expires_at = ? WHERE code = ?', [
+      newExpiresAt,
+      code,
+    ]);
+
+    const updated = await db.get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
+    return res.json({ session: serializeAdminSessionRow(updated), extendedDays: days });
+  }),
+);
+
+router.delete(
+  '/sessions/:code',
+  asyncHandler(async (req, res) => {
+    const { code } = req.params;
+    if (!isValidSessionCode(code)) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+    const db = getDb();
+    const row = await db.get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
+    if (!row) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan.' });
+    }
+
+    await db.run('DELETE FROM photo_sessions WHERE code = ?', [code]);
+    try {
+      const dir = safeJoin(SESSIONS_DIR, sanitizeFilename(row.folder_name));
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch (err) {
+      console.error('[Admin API] Gagal menghapus folder sesi:', err);
+    }
+    return res.json({ ok: true, deletedCode: code });
+  }),
+);
 
 // ---- Templates management ----
 
-router.get('/templates', (_req, res) => {
-  res.json({ templates: getTemplates({ onlyActive: false }) });
-});
+router.get(
+  '/templates',
+  asyncHandler(async (_req, res) => {
+    res.json({ templates: await getTemplates({ onlyActive: false }) });
+  }),
+);
 
-router.get('/templates/:id', (req, res) => {
-  const template = getTemplateById(req.params.id, { onlyActive: false });
-  if (!template) {
-    return res.status(404).json({ message: 'Template tidak ditemukan.' });
-  }
-  return res.json({ template });
-});
+router.get(
+  '/templates/:id',
+  asyncHandler(async (req, res) => {
+    const template = await getTemplateById(req.params.id, { onlyActive: false });
+    if (!template) {
+      return res.status(404).json({ message: 'Template tidak ditemukan.' });
+    }
+    return res.json({ template });
+  }),
+);
 
 router.post(
   '/templates/upload-background',
@@ -371,7 +395,8 @@ router.post(
     const dims = readImageDimensions(req.file.buffer, detected.mime);
     if (!dims || dims.width < 100 || dims.height < 100) {
       return res.status(400).json({
-        message: 'Gagal membaca ukuran piksel gambar background atau ukuran terlalu kecil (minimal 100x100 px).',
+        message:
+          'Gagal membaca ukuran piksel gambar background atau ukuran terlalu kecil (minimal 100x100 px).',
       });
     }
 
@@ -444,150 +469,173 @@ function parseTemplatePayload(body) {
   };
 }
 
-function replaceTemplateTags(templateId, tagIds) {
-  db.prepare('DELETE FROM template_tags WHERE template_id = ?').run(templateId);
+async function replaceTemplateTags(templateId, tagIds) {
+  const db = getDb();
+  await db.run('DELETE FROM template_tags WHERE template_id = ?', [templateId]);
   if (tagIds.length === 0) return;
-  const checkTag = db.prepare('SELECT id FROM tags WHERE id = ?');
-  const insertLink = db.prepare(
-    'INSERT OR IGNORE INTO template_tags (template_id, tag_id) VALUES (?, ?)',
-  );
   for (const tagId of tagIds) {
-    if (checkTag.get(tagId)) {
-      insertLink.run(templateId, tagId);
+    const exists = await db.get('SELECT id FROM tags WHERE id = ?', [tagId]);
+    if (exists) {
+      await db.insertIgnoreTemplateTag(templateId, tagId);
     }
   }
 }
 
-router.post('/templates', (req, res) => {
-  const parsed = parseTemplatePayload(req.body);
-  if (parsed.error) {
-    return res.status(400).json({ message: parsed.error });
-  }
+router.post(
+  '/templates',
+  asyncHandler(async (req, res) => {
+    const parsed = parseTemplatePayload(req.body);
+    if (parsed.error) {
+      return res.status(400).json({ message: parsed.error });
+    }
 
-  const now = new Date().toISOString();
-  const info = db
-    .prepare(
+    const now = new Date().toISOString();
+    const info = await getDb().run(
       `INSERT INTO templates (name, background_filename, width, height, slots_json, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      parsed.name,
-      parsed.backgroundFilename,
-      parsed.width,
-      parsed.height,
-      JSON.stringify(parsed.slots),
-      parsed.status,
-      now,
-      now,
+      [
+        parsed.name,
+        parsed.backgroundFilename,
+        parsed.width,
+        parsed.height,
+        JSON.stringify(parsed.slots),
+        parsed.status,
+        now,
+        now,
+      ],
     );
 
-  const templateId = Number(info.lastInsertRowid);
-  replaceTemplateTags(templateId, parsed.tagIds);
-  backupTemplatesToDisk();
+    const templateId = Number(info.lastInsertRowid);
+    await replaceTemplateTags(templateId, parsed.tagIds);
+    await backupTemplatesToDisk();
 
-  return res.status(201).json({ template: getTemplateById(templateId) });
-});
+    return res.status(201).json({ template: await getTemplateById(templateId) });
+  }),
+);
 
-router.put('/templates/:id', (req, res) => {
-  const existing = getTemplateById(req.params.id, { onlyActive: false });
-  if (!existing) {
-    return res.status(404).json({ message: 'Template tidak ditemukan.' });
-  }
+router.put(
+  '/templates/:id',
+  asyncHandler(async (req, res) => {
+    const existing = await getTemplateById(req.params.id, { onlyActive: false });
+    if (!existing) {
+      return res.status(404).json({ message: 'Template tidak ditemukan.' });
+    }
 
-  const parsed = parseTemplatePayload(req.body);
-  if (parsed.error) {
-    return res.status(400).json({ message: parsed.error });
-  }
+    const parsed = parseTemplatePayload(req.body);
+    if (parsed.error) {
+      return res.status(400).json({ message: parsed.error });
+    }
 
-  const now = new Date().toISOString();
-  db.prepare(
-    `UPDATE templates
-     SET name = ?, background_filename = ?, width = ?, height = ?, slots_json = ?, status = ?, updated_at = ?
-     WHERE id = ?`,
-  ).run(
-    parsed.name,
-    parsed.backgroundFilename,
-    parsed.width,
-    parsed.height,
-    JSON.stringify(parsed.slots),
-    parsed.status,
-    now,
-    existing.id,
-  );
+    const now = new Date().toISOString();
+    await getDb().run(
+      `UPDATE templates
+       SET name = ?, background_filename = ?, width = ?, height = ?, slots_json = ?, status = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        parsed.name,
+        parsed.backgroundFilename,
+        parsed.width,
+        parsed.height,
+        JSON.stringify(parsed.slots),
+        parsed.status,
+        now,
+        existing.id,
+      ],
+    );
 
-  replaceTemplateTags(existing.id, parsed.tagIds);
+    await replaceTemplateTags(existing.id, parsed.tagIds);
 
-  if (existing.backgroundFilename !== parsed.backgroundFilename) {
-    deleteBackgroundIfUnused(existing.backgroundFilename);
-  }
-  backupTemplatesToDisk();
+    if (existing.backgroundFilename !== parsed.backgroundFilename) {
+      await deleteBackgroundIfUnused(existing.backgroundFilename);
+    }
+    await backupTemplatesToDisk();
 
-  return res.json({ template: getTemplateById(existing.id) });
-});
+    return res.json({ template: await getTemplateById(existing.id) });
+  }),
+);
 
-router.delete('/templates/:id', (req, res) => {
-  const existing = getTemplateById(req.params.id, { onlyActive: false });
-  if (!existing) {
-    return res.status(404).json({ message: 'Template tidak ditemukan.' });
-  }
+router.delete(
+  '/templates/:id',
+  asyncHandler(async (req, res) => {
+    const existing = await getTemplateById(req.params.id, { onlyActive: false });
+    if (!existing) {
+      return res.status(404).json({ message: 'Template tidak ditemukan.' });
+    }
 
-  db.prepare('DELETE FROM templates WHERE id = ?').run(existing.id);
-  deleteBackgroundIfUnused(existing.backgroundFilename);
-  backupTemplatesToDisk();
+    await getDb().run('DELETE FROM templates WHERE id = ?', [existing.id]);
+    await deleteBackgroundIfUnused(existing.backgroundFilename);
+    await backupTemplatesToDisk();
 
-  return res.json({ ok: true, deletedId: existing.id });
-});
+    return res.json({ ok: true, deletedId: existing.id });
+  }),
+);
 
 // ---- Tags management ----
 
-router.get('/tags', (_req, res) => {
-  res.json({ tags: getAllTags() });
-});
+router.get(
+  '/tags',
+  asyncHandler(async (_req, res) => {
+    res.json({ tags: await getAllTags() });
+  }),
+);
 
-router.post('/tags', (req, res) => {
-  const name = String(req.body?.name || '').trim().slice(0, 40);
-  if (!name) {
-    return res.status(400).json({ message: 'Nama tag wajib diisi.' });
-  }
-  const slug = slugify(name);
-  if (!slug) {
-    return res.status(400).json({ message: 'Nama tag tidak valid.' });
-  }
+router.post(
+  '/tags',
+  asyncHandler(async (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 40);
+    if (!name) {
+      return res.status(400).json({ message: 'Nama tag wajib diisi.' });
+    }
+    const slug = slugify(name);
+    if (!slug) {
+      return res.status(400).json({ message: 'Nama tag tidak valid.' });
+    }
 
-  const exists = db.prepare('SELECT id FROM tags WHERE LOWER(name) = LOWER(?) OR slug = ?').get(name, slug);
-  if (exists) {
-    return res.status(409).json({ message: 'Tag dengan nama tersebut sudah ada.' });
-  }
+    const db = getDb();
+    const exists = await db.get(
+      'SELECT id FROM tags WHERE LOWER(name) = LOWER(?) OR slug = ?',
+      [name, slug],
+    );
+    if (exists) {
+      return res.status(409).json({ message: 'Tag dengan nama tersebut sudah ada.' });
+    }
 
-  const now = new Date().toISOString();
-  const info = db
-    .prepare('INSERT INTO tags (name, slug, created_at) VALUES (?, ?, ?)')
-    .run(name, slug, now);
-  backupTemplatesToDisk();
-
-  return res.status(201).json({
-    tag: {
-      id: Number(info.lastInsertRowid),
+    const now = new Date().toISOString();
+    const info = await db.run('INSERT INTO tags (name, slug, created_at) VALUES (?, ?, ?)', [
       name,
       slug,
-      createdAt: now,
-      templateCount: 0,
-    },
-  });
-});
+      now,
+    ]);
+    await backupTemplatesToDisk();
 
-router.delete('/tags/:id', (req, res) => {
-  const tagId = Number.parseInt(req.params.id, 10);
-  if (!Number.isInteger(tagId) || tagId <= 0) {
-    return res.status(400).json({ message: 'ID tag tidak valid.' });
-  }
-  const existing = db.prepare('SELECT id FROM tags WHERE id = ?').get(tagId);
-  if (!existing) {
-    return res.status(404).json({ message: 'Tag tidak ditemukan.' });
-  }
-  db.prepare('DELETE FROM tags WHERE id = ?').run(tagId);
-  backupTemplatesToDisk();
-  return res.json({ ok: true, deletedId: tagId });
-});
+    return res.status(201).json({
+      tag: {
+        id: Number(info.lastInsertRowid),
+        name,
+        slug,
+        createdAt: now,
+        templateCount: 0,
+      },
+    });
+  }),
+);
+
+router.delete(
+  '/tags/:id',
+  asyncHandler(async (req, res) => {
+    const tagId = Number.parseInt(req.params.id, 10);
+    if (!Number.isInteger(tagId) || tagId <= 0) {
+      return res.status(400).json({ message: 'ID tag tidak valid.' });
+    }
+    const db = getDb();
+    const existing = await db.get('SELECT id FROM tags WHERE id = ?', [tagId]);
+    if (!existing) {
+      return res.status(404).json({ message: 'Tag tidak ditemukan.' });
+    }
+    await db.run('DELETE FROM tags WHERE id = ?', [tagId]);
+    await backupTemplatesToDisk();
+    return res.json({ ok: true, deletedId: tagId });
+  }),
+);
 
 export default router;

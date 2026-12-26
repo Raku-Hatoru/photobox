@@ -3,9 +3,11 @@ import { cleanupExpiredAdminSessions, deactivateExpiredSessions } from './db.js'
 
 let scheduledTask = null;
 
-export function runExpiryCheckOnce() {
-  const deactivated = deactivateExpiredSessions(new Date().toISOString());
-  const cleanedAdmin = cleanupExpiredAdminSessions();
+export async function runExpiryCheckOnce() {
+  const [deactivated, cleanedAdmin] = await Promise.all([
+    deactivateExpiredSessions(new Date().toISOString()),
+    cleanupExpiredAdminSessions(),
+  ]);
   if (deactivated > 0 || cleanedAdmin > 0) {
     console.log(
       `[Scheduler] Menonaktifkan ${deactivated} link sesi kedaluwarsa, membersihkan ${cleanedAdmin} sesi admin usang.`,
@@ -14,15 +16,13 @@ export function runExpiryCheckOnce() {
   return { deactivated, cleanedAdmin };
 }
 
-export function startScheduler() {
-  runExpiryCheckOnce();
+export async function startScheduler() {
+  await runExpiryCheckOnce();
   // Check every 15 minutes; API also enforces expiry immediately on read.
   scheduledTask = cron.schedule('*/15 * * * *', () => {
-    try {
-      runExpiryCheckOnce();
-    } catch (err) {
+    void runExpiryCheckOnce().catch((err) => {
       console.error('[Scheduler] Gagal menjalankan pengecekan kedaluwarsa:', err);
-    }
+    });
   });
   return scheduledTask;
 }

@@ -4,7 +4,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TEMPLATES_DIR, ensureDataDirs } from './config.js';
 import {
   backupTemplatesToDisk,
-  db,
+  closeDb,
+  getDb,
+  initDb,
   syncAdminPasswordFromEnvIfSet,
 } from './db.js';
 import { slugify } from './utils/format.js';
@@ -128,72 +130,60 @@ const STARTER_TEMPLATES = [
   },
 ];
 
-export function seedDatabaseIfEmpty() {
+export async function seedDatabaseIfEmpty() {
   ensureDataDirs();
-  syncAdminPasswordFromEnvIfSet();
+  await syncAdminPasswordFromEnvIfSet();
 
+  const db = getDb();
   const now = new Date().toISOString();
 
   // Ensure default tags exist
-  const insertTag = db.prepare(
-    'INSERT OR IGNORE INTO tags (name, slug, created_at) VALUES (?, ?, ?)',
-  );
-  const tagCountRow = db.prepare('SELECT COUNT(*) AS cnt FROM tags').get();
+  const tagCountRow = await db.get('SELECT COUNT(*) AS cnt FROM tags');
   if (Number(tagCountRow?.cnt || 0) === 0) {
     for (const tagName of DEFAULT_TAGS) {
-      insertTag.run(tagName, slugify(tagName), now);
+      await db.insertIgnoreTag(tagName, slugify(tagName), now);
     }
   } else {
-    // Also ensure the "Koran" tag exists for newspaper templates
-    insertTag.run('Koran', 'koran', now);
+    await db.insertIgnoreTag('Koran', 'koran', now);
   }
 
-  const insertTemplate = db.prepare(
-    `INSERT INTO templates (name, background_filename, width, height, slots_json, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  const findTag = db.prepare('SELECT id FROM tags WHERE slug = ?');
-  const linkTag = db.prepare(
-    'INSERT OR IGNORE INTO template_tags (template_id, tag_id) VALUES (?, ?)',
-  );
-
-  // Ensure starter solid-color Bauhaus templates exist when table is empty
-  const tplCountRow = db.prepare('SELECT COUNT(*) AS cnt FROM templates').get();
+  const tplCountRow = await db.get('SELECT COUNT(*) AS cnt FROM templates');
   let changed = false;
 
   if (Number(tplCountRow?.cnt || 0) === 0) {
     for (const tpl of STARTER_TEMPLATES) {
       const targetPath = path.join(TEMPLATES_DIR, tpl.filename);
       if (!fs.existsSync(targetPath)) {
-        const pngBuf = createSolidPng(tpl.width, tpl.height, tpl.color);
-        fs.writeFileSync(targetPath, pngBuf);
+        fs.writeFileSync(targetPath, createSolidPng(tpl.width, tpl.height, tpl.color));
       }
 
-      const info = insertTemplate.run(
-        tpl.name,
-        tpl.filename,
-        tpl.width,
-        tpl.height,
-        JSON.stringify(tpl.slots),
-        tpl.status,
-        now,
-        now,
+      const info = await db.run(
+        `INSERT INTO templates (name, background_filename, width, height, slots_json, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          tpl.name,
+          tpl.filename,
+          tpl.width,
+          tpl.height,
+          JSON.stringify(tpl.slots),
+          tpl.status,
+          now,
+          now,
+        ],
       );
 
       for (const tagName of tpl.tags) {
-        const tagRow = findTag.get(slugify(tagName));
+        const tagRow = await db.get('SELECT id FROM tags WHERE slug = ?', [slugify(tagName)]);
         if (tagRow?.id) {
-          linkTag.run(info.lastInsertRowid, tagRow.id);
+          await db.insertIgnoreTemplateTag(info.lastInsertRowid, Number(tagRow.id));
         }
       }
     }
     changed = true;
   } else {
-    // Make sure any existing starter background files still exist on disk
-    const existingSeedFiles = db
-      .prepare('SELECT background_filename FROM templates')
-      .all()
-      .map((r) => String(r.background_filename));
+    const existingSeedFiles = (
+      await db.all('SELECT background_filename FROM templates')
+    ).map((r) => String(r.background_filename));
     for (const tpl of STARTER_TEMPLATES) {
       const targetPath = path.join(TEMPLATES_DIR, tpl.filename);
       if (existingSeedFiles.includes(tpl.filename) && !fs.existsSync(targetPath)) {
@@ -203,7 +193,6 @@ export function seedDatabaseIfEmpty() {
   }
 
   // Always ensure the 3 ArtCraft vintage newspaper templates are installed & synced
-  const findByFilename = db.prepare('SELECT id FROM templates WHERE background_filename = ?');
   for (const tpl of NEWSPAPER_TEMPLATES) {
     const srcPath = path.join(SEED_ASSETS_DIR, tpl.filename);
     const targetPath = path.join(TEMPLATES_DIR, tpl.filename);
@@ -215,22 +204,28 @@ export function seedDatabaseIfEmpty() {
         fs.copyFileSync(srcPath, targetPath);
       }
     }
-    const existing = findByFilename.get(tpl.filename);
+    const existing = await db.get('SELECT id FROM templates WHERE background_filename = ?', [
+      tpl.filename,
+    ]);
     if (!existing && fs.existsSync(targetPath)) {
-      const info = insertTemplate.run(
-        tpl.name,
-        tpl.filename,
-        tpl.width,
-        tpl.height,
-        JSON.stringify(tpl.slots),
-        tpl.status,
-        now,
-        now,
+      const info = await db.run(
+        `INSERT INTO templates (name, background_filename, width, height, slots_json, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          tpl.name,
+          tpl.filename,
+          tpl.width,
+          tpl.height,
+          JSON.stringify(tpl.slots),
+          tpl.status,
+          now,
+          now,
+        ],
       );
       for (const tagName of tpl.tags) {
-        const tagRow = findTag.get(slugify(tagName));
+        const tagRow = await db.get('SELECT id FROM tags WHERE slug = ?', [slugify(tagName)]);
         if (tagRow?.id) {
-          linkTag.run(info.lastInsertRowid, tagRow.id);
+          await db.insertIgnoreTemplateTag(info.lastInsertRowid, Number(tagRow.id));
         }
       }
       changed = true;
@@ -238,7 +233,7 @@ export function seedDatabaseIfEmpty() {
   }
 
   if (changed) {
-    backupTemplatesToDisk();
+    await backupTemplatesToDisk();
     console.log('[Photobox] Seed selesai: template awal & template koran berhasil disiapkan.');
   }
 }
@@ -246,6 +241,7 @@ export function seedDatabaseIfEmpty() {
 const isDirectRun =
   process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isDirectRun) {
-  seedDatabaseIfEmpty();
-  db.close();
+  await initDb();
+  await seedDatabaseIfEmpty();
+  await closeDb();
 }

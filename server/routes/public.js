@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import multer from 'multer';
 import { SESSIONS_DIR, config, ensureDataDirs } from '../config.js';
-import { db, getAllTags, getTemplateById, getTemplates } from '../db.js';
+import { getAllTags, getDb, getTemplateById, getTemplates } from '../db.js';
 import {
   computeDaysLeft,
   detectImageType,
@@ -14,6 +14,9 @@ import {
 
 const router = express.Router();
 
+const asyncHandler = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch(next);
+
 const uploadSessionFiles = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -23,14 +26,15 @@ const uploadSessionFiles = multer({
   },
 });
 
-function loadActiveSessionOrRespond(req, res) {
+async function loadActiveSessionOrRespond(req, res) {
   const { code } = req.params;
   if (!isValidSessionCode(code)) {
     res.status(404).json({ status: 'not_found', message: 'Link tidak ditemukan.' });
     return null;
   }
 
-  const row = db.prepare('SELECT * FROM photo_sessions WHERE code = ?').get(code);
+  const db = getDb();
+  const row = await db.get('SELECT * FROM photo_sessions WHERE code = ?', [code]);
   if (!row) {
     res.status(404).json({ status: 'not_found', message: 'Link tidak ditemukan.' });
     return null;
@@ -41,7 +45,7 @@ function loadActiveSessionOrRespond(req, res) {
   const expired = Number.isNaN(expiresMs) || expiresMs <= nowMs;
 
   if (expired && Number(row.is_active) === 1) {
-    db.prepare('UPDATE photo_sessions SET is_active = 0 WHERE code = ?').run(code);
+    await db.run('UPDATE photo_sessions SET is_active = 0 WHERE code = ?', [code]);
   }
 
   if (Number(row.is_active) !== 1 || expired) {
@@ -57,26 +61,35 @@ function loadActiveSessionOrRespond(req, res) {
 }
 
 router.get('/health', (_req, res) => {
-  res.json({ ok: true, time: new Date().toISOString() });
+  res.json({ ok: true, dbClient: config.dbClient, time: new Date().toISOString() });
 });
 
-router.get('/tags', (_req, res) => {
-  res.json({ tags: getAllTags() });
-});
+router.get(
+  '/tags',
+  asyncHandler(async (_req, res) => {
+    res.json({ tags: await getAllTags() });
+  }),
+);
 
-router.get('/templates', (req, res) => {
-  const tag = typeof req.query.tag === 'string' ? req.query.tag : '';
-  const search = typeof req.query.q === 'string' ? req.query.q : '';
-  res.json({ templates: getTemplates({ onlyActive: true, tag, search }) });
-});
+router.get(
+  '/templates',
+  asyncHandler(async (req, res) => {
+    const tag = typeof req.query.tag === 'string' ? req.query.tag : '';
+    const search = typeof req.query.q === 'string' ? req.query.q : '';
+    res.json({ templates: await getTemplates({ onlyActive: true, tag, search }) });
+  }),
+);
 
-router.get('/templates/:id', (req, res) => {
-  const template = getTemplateById(req.params.id, { onlyActive: true });
-  if (!template) {
-    return res.status(404).json({ message: 'Template tidak ditemukan atau masih berstatus draft.' });
-  }
-  return res.json({ template });
-});
+router.get(
+  '/templates/:id',
+  asyncHandler(async (req, res) => {
+    const template = await getTemplateById(req.params.id, { onlyActive: true });
+    if (!template) {
+      return res.status(404).json({ message: 'Template tidak ditemukan atau masih berstatus draft.' });
+    }
+    return res.json({ template });
+  }),
+);
 
 router.post(
   '/sessions',
@@ -96,9 +109,9 @@ router.post(
       return next();
     });
   },
-  (req, res) => {
+  asyncHandler(async (req, res) => {
     const templateId = Number.parseInt(String(req.body?.templateId || ''), 10);
-    const template = getTemplateById(templateId, { onlyActive: true });
+    const template = await getTemplateById(templateId, { onlyActive: true });
     if (!template) {
       return res.status(400).json({ message: 'Template yang dipilih tidak valid atau sudah nonaktif.' });
     }
@@ -139,9 +152,10 @@ router.post(
     }
 
     ensureDataDirs();
+    const db = getDb();
     const nowDate = new Date();
     const code = formatSessionCode(nowDate);
-    const existing = db.prepare('SELECT code FROM photo_sessions WHERE code = ?').get(code);
+    const existing = await db.get('SELECT code FROM photo_sessions WHERE code = ?', [code]);
     if (existing) {
       return res.status(409).json({
         message: 'Sesi lain baru saja dibuat di detik yang sama. Silakan coba lagi.',
@@ -176,20 +190,21 @@ router.post(
         nowDate.getTime() + config.linkTtlDays * 24 * 60 * 60 * 1000,
       ).toISOString();
 
-      db.prepare(
+      await db.run(
         `INSERT INTO photo_sessions
           (code, template_id, template_name, folder_name, photo_count, composite_filename, photos_json, is_active, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-      ).run(
-        code,
-        template.id,
-        template.name,
-        code,
-        photosList.length,
-        compositeFilename,
-        JSON.stringify(photosList),
-        createdAt,
-        expiresAt,
+        [
+          code,
+          template.id,
+          template.name,
+          code,
+          photosList.length,
+          compositeFilename,
+          JSON.stringify(photosList),
+          createdAt,
+          expiresAt,
+        ],
       );
 
       return res.status(201).json({
@@ -211,7 +226,6 @@ router.post(
         })),
       });
     } catch (err) {
-      // Clean up partial directory if DB insert or write fails
       try {
         if (fs.existsSync(sessionDir)) {
           fs.rmSync(sessionDir, { recursive: true, force: true });
@@ -219,7 +233,7 @@ router.post(
       } catch {
         // ignore cleanup error
       }
-      if (String(err?.message || '').includes('UNIQUE')) {
+      if (db.isDuplicateError(err)) {
         return res.status(409).json({
           message: 'Sesi lain baru saja dibuat di detik yang sama. Silakan coba lagi.',
           retryable: true,
@@ -228,109 +242,118 @@ router.post(
       console.error('[Public API] Gagal menyimpan sesi:', err);
       return res.status(500).json({ message: 'Gagal menyimpan hasil foto ke server.' });
     }
-  },
+  }),
 );
 
-router.get('/sessions/:code', (req, res) => {
-  const row = loadActiveSessionOrRespond(req, res);
-  if (!row) return;
+router.get(
+  '/sessions/:code',
+  asyncHandler(async (req, res) => {
+    const row = await loadActiveSessionOrRespond(req, res);
+    if (!row) return;
 
-  let photos = [];
-  try {
-    const parsed = JSON.parse(String(row.photos_json));
-    if (Array.isArray(parsed)) photos = parsed;
-  } catch {
-    photos = [];
-  }
-
-  const code = String(row.code);
-  return res.json({
-    status: 'active',
-    code,
-    templateName: String(row.template_name),
-    photoCount: Number(row.photo_count),
-    createdAt: String(row.created_at),
-    expiresAt: String(row.expires_at),
-    daysLeft: computeDaysLeft(String(row.expires_at)),
-    linkPath: `/s/${code}`,
-    compositeUrl: `/api/sessions/${code}/composite`,
-    compositeDownloadUrl: `/api/sessions/${code}/composite?download=1`,
-    photos: photos.map((p) => ({
-      index: Number(p.index),
-      label: String(p.label || `Foto ${p.index}`),
-      url: `/api/sessions/${code}/photos/${p.index}`,
-      downloadUrl: `/api/sessions/${code}/photos/${p.index}?download=1`,
-    })),
-  });
-});
-
-router.get('/sessions/:code/composite', (req, res) => {
-  const row = loadActiveSessionOrRespond(req, res);
-  if (!row) return;
-
-  try {
-    const filePath = safeJoin(
-      SESSIONS_DIR,
-      sanitizeFilename(row.folder_name),
-      sanitizeFilename(row.composite_filename),
-    );
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ message: 'File foto gabungan tidak ditemukan.' });
+    let photos = [];
+    try {
+      const parsed = JSON.parse(String(row.photos_json));
+      if (Array.isArray(parsed)) photos = parsed;
+    } catch {
+      photos = [];
     }
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Content-Type', 'image/png');
-    if (req.query.download === '1') {
-      res.setHeader('Content-Disposition', `attachment; filename="photobox-${row.code}.png"`);
-    }
-    return res.sendFile(filePath);
-  } catch {
-    return res.status(400).json({ message: 'Permintaan file tidak valid.' });
-  }
-});
 
-router.get('/sessions/:code/photos/:index', (req, res) => {
-  const row = loadActiveSessionOrRespond(req, res);
-  if (!row) return;
+    const code = String(row.code);
+    return res.json({
+      status: 'active',
+      code,
+      templateName: String(row.template_name),
+      photoCount: Number(row.photo_count),
+      createdAt: String(row.created_at),
+      expiresAt: String(row.expires_at),
+      daysLeft: computeDaysLeft(String(row.expires_at)),
+      linkPath: `/s/${code}`,
+      compositeUrl: `/api/sessions/${code}/composite`,
+      compositeDownloadUrl: `/api/sessions/${code}/composite?download=1`,
+      photos: photos.map((p) => ({
+        index: Number(p.index),
+        label: String(p.label || `Foto ${p.index}`),
+        url: `/api/sessions/${code}/photos/${p.index}`,
+        downloadUrl: `/api/sessions/${code}/photos/${p.index}?download=1`,
+      })),
+    });
+  }),
+);
 
-  const targetIndex = Number.parseInt(req.params.index, 10);
-  if (!Number.isInteger(targetIndex) || targetIndex <= 0) {
-    return res.status(404).json({ message: 'Foto satuan tidak ditemukan.' });
-  }
+router.get(
+  '/sessions/:code/composite',
+  asyncHandler(async (req, res) => {
+    const row = await loadActiveSessionOrRespond(req, res);
+    if (!row) return;
 
-  let photos = [];
-  try {
-    const parsed = JSON.parse(String(row.photos_json));
-    if (Array.isArray(parsed)) photos = parsed;
-  } catch {
-    photos = [];
-  }
-
-  const target = photos.find((p) => Number(p.index) === targetIndex);
-  if (!target) {
-    return res.status(404).json({ message: 'Foto satuan tidak ditemukan.' });
-  }
-
-  try {
-    const filePath = safeJoin(
-      SESSIONS_DIR,
-      sanitizeFilename(row.folder_name),
-      sanitizeFilename(target.filename),
-    );
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ message: 'File foto satuan tidak ditemukan.' });
-    }
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Content-Type', 'image/png');
-    if (req.query.download === '1') {
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="photobox-${row.code}-foto-${targetIndex}.png"`,
+    try {
+      const filePath = safeJoin(
+        SESSIONS_DIR,
+        sanitizeFilename(row.folder_name),
+        sanitizeFilename(row.composite_filename),
       );
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ message: 'File foto gabungan tidak ditemukan.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', 'image/png');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Disposition', `attachment; filename="photobox-${row.code}.png"`);
+      }
+      return res.sendFile(filePath);
+    } catch {
+      return res.status(400).json({ message: 'Permintaan file tidak valid.' });
     }
-    return res.sendFile(filePath);
-  } catch {
-    return res.status(400).json({ message: 'Permintaan file tidak valid.' });
-  }
-});
+  }),
+);
+
+router.get(
+  '/sessions/:code/photos/:index',
+  asyncHandler(async (req, res) => {
+    const row = await loadActiveSessionOrRespond(req, res);
+    if (!row) return;
+
+    const targetIndex = Number.parseInt(req.params.index, 10);
+    if (!Number.isInteger(targetIndex) || targetIndex <= 0) {
+      return res.status(404).json({ message: 'Foto satuan tidak ditemukan.' });
+    }
+
+    let photos = [];
+    try {
+      const parsed = JSON.parse(String(row.photos_json));
+      if (Array.isArray(parsed)) photos = parsed;
+    } catch {
+      photos = [];
+    }
+
+    const target = photos.find((p) => Number(p.index) === targetIndex);
+    if (!target) {
+      return res.status(404).json({ message: 'Foto satuan tidak ditemukan.' });
+    }
+
+    try {
+      const filePath = safeJoin(
+        SESSIONS_DIR,
+        sanitizeFilename(row.folder_name),
+        sanitizeFilename(target.filename),
+      );
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ message: 'File foto satuan tidak ditemukan.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', 'image/png');
+      if (req.query.download === '1') {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="photobox-${row.code}-foto-${targetIndex}.png"`,
+        );
+      }
+      return res.sendFile(filePath);
+    } catch {
+      return res.status(400).json({ message: 'Permintaan file tidak valid.' });
+    }
+  }),
+);
 
 export default router;

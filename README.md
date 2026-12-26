@@ -39,6 +39,34 @@ Aplikasi photobox pribadi berbasis web tanpa watermark, tanpa biaya, dengan desa
    - Backend API: `http://localhost:3001`
    - Login admin default: `http://localhost:5173/ruang-gelap-7f` (password default bila tidak diubah di `.env`: `photobox2026`)
 
+## Pilihan Database (SQLite / MySQL via `.env`)
+
+Aplikasi ini menggunakan database adapter tunggal ([dbAdapter.js](server/dbAdapter.js)), sehingga kamu bisa beralih antara **SQLite** (default untuk test lokal) dan **MySQL / MariaDB** cukup dengan mengubah `.env` tanpa menyentuh kode:
+
+**SQLite (default lokal — tanpa setup server database)**
+```env
+DB_CLIENT=sqlite
+DATA_DIR=./server/data
+```
+
+**MySQL / MariaDB**
+1. Buat database kosong terlebih dahulu:
+   ```sql
+   CREATE DATABASE photobox CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ```
+2. Ubah nilai di `.env`:
+   ```env
+   DB_CLIENT=mysql
+   MYSQL_HOST=127.0.0.1
+   MYSQL_PORT=3306
+   MYSQL_USER=root
+   MYSQL_PASSWORD=passwordmu
+   MYSQL_DATABASE=photobox
+   # Atau pakai URL koneksi langsung:
+   # MYSQL_URL=mysql://root:passwordmu@127.0.0.1:3306/photobox
+   ```
+3. Jalankan server (`npm run dev` atau `npm start`). Tabel, password hash admin, tag default, dan template awal (termasuk 3 template koran) akan dibuat dan di-seed otomatis.
+
 ## Build & Produksi (VPS / Server Pribadi)
 
 ```bash

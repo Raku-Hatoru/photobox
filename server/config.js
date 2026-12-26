@@ -20,6 +20,14 @@ function normalizeAdminPath(raw) {
   return withSlash;
 }
 
+function normalizeDbClient(raw) {
+  const val = String(raw || 'sqlite').trim().toLowerCase();
+  if (val === 'sqlite' || val === 'mysql') return val;
+  throw new Error(
+    `[Photobox] Nilai DB_CLIENT="${raw}" tidak valid. Gunakan "sqlite" atau "mysql".`,
+  );
+}
+
 const rawDataDir = process.env.DATA_DIR || './server/data';
 export const DATA_DIR = path.isAbsolute(rawDataDir)
   ? rawDataDir
@@ -53,10 +61,22 @@ function resolveSessionSecret() {
 }
 
 const adminLoginPath = normalizeAdminPath(process.env.ADMIN_LOGIN_PATH);
+const dbClient = normalizeDbClient(process.env.DB_CLIENT);
 
 export const config = {
   port: Number.parseInt(process.env.PORT || '3001', 10) || 3001,
   nodeEnv: process.env.NODE_ENV || 'development',
+  dbClient,
+  mysql: {
+    url: (process.env.MYSQL_URL || '').trim(),
+    host: (process.env.MYSQL_HOST || '127.0.0.1').trim(),
+    port: Number.parseInt(process.env.MYSQL_PORT || '3306', 10) || 3306,
+    user: (process.env.MYSQL_USER || 'root').trim(),
+    password: process.env.MYSQL_PASSWORD || '',
+    database: (process.env.MYSQL_DATABASE || 'photobox').trim(),
+    connectionLimit: Math.max(1, Number.parseInt(process.env.MYSQL_POOL_LIMIT || '10', 10) || 10),
+    ssl: process.env.MYSQL_SSL === 'true',
+  },
   adminLoginPath,
   adminLoginSlug: adminLoginPath.slice(1),
   adminPassword: process.env.ADMIN_PASSWORD || '',
